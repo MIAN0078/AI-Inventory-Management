@@ -86,7 +86,7 @@ py -m compileall -q app migrations tests
 alembic upgrade head --sql
 ```
 
-The migration safety test is included in `pytest`. It creates a temporary SQLite database, upgrades it to the current Alembic head, downgrades that disposable database to base, and upgrades it again. It does not connect to or alter the configured PostgreSQL database. Do not run `alembic downgrade` against a database containing records.
+The SQLite migration safety test is included in `pytest`. It rehearses the pre-tenancy migration path through `0004_demand_observations` on a temporary database; the later tenancy migration uses PostgreSQL-specific DDL. The opt-in PostgreSQL migration rehearsal upgrades a fresh, dedicated loopback test database through the current Alembic head and checks preservation of representative legacy rows. Neither test connects to or alters the configured application database. Do not run `alembic downgrade` against a database containing records.
 
 Run frontend checks from `frontend/`:
 

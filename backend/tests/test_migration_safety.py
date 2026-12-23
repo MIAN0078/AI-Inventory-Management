@@ -1,11 +1,24 @@
 import os
 import subprocess
 import sys
+from pathlib import Path
 
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect
 
+CURRENT_ALEMBIC_HEAD = "386009dbe42a"
 
-def test_migrations_upgrade_and_downgrade_on_isolated_database(tmp_path):
+
+def test_current_alembic_head_includes_supplier_and_procurement_migration():
+    backend_dir = Path(__file__).resolve().parents[1]
+    config = Config(str(backend_dir / "alembic.ini"))
+    config.set_main_option("script_location", str(backend_dir / "migrations"))
+
+    assert ScriptDirectory.from_config(config).get_current_head() == CURRENT_ALEMBIC_HEAD
+
+
+def test_sqlite_migration_baseline_upgrades_and_downgrades_on_isolated_database(tmp_path):
     database_path = tmp_path / "migration_safety.sqlite3"
     database_url = f"sqlite:///{database_path.as_posix()}"
     env = os.environ.copy()

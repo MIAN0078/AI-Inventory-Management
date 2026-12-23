@@ -7,6 +7,7 @@ import {
   LogOut, Menu, MoreHorizontal, Package, Plus, Search, Settings,
   SlidersHorizontal, Sparkles, Truck, X,
 } from "lucide-react";
+import { escapeCsvCell } from "@/lib/csv.mjs";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   adjustStock, createProduct, deleteProduct, getCurrentUser,
@@ -1160,7 +1161,7 @@ export default function Dashboard() {
       ...matched.map(product => [
         product.sku, product.name, product.category ?? "", product.supplier_name ?? "",
         product.quantity_on_hand, product.reorder_level, product.unit_price, product.cost_price ?? "",
-      ].map(value => `"${String(value).replaceAll('"', '""')}"`).join(",")),
+      ].map(escapeCsvCell).join(",")),
     ].join("\r\n");
 
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));

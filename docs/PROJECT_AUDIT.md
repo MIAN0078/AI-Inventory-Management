@@ -1,45 +1,97 @@
 # Stockwise project audit
 
-Audit and implementation review: 2026-12-18.
+**Audit date:** 2026-12-23
+**Base revision:** `ccf2b2403d9b0bb823f5f0ef5583c561daf4b1ac` (`phase-07-supplier-procurement-api`)
+**Scope:** Current backend, frontend, migrations, tests, and the local PostgreSQL schema. This is a feature and verification audit, not a penetration test or accounting review.
 
-## Scope
+## Executive summary
 
-Reviewed the app/API structure, schemas and ORM, migrations, authentication and authorization, Redis use, CORS/configuration, frontend state and API calls, tests, environment examples, and run instructions. Preserved both root `AGENTS.md` and the Next.js-managed `frontend/AGENTS.md`.
+Stockwise is a working Next.js/FastAPI inventory application with PostgreSQL persistence, company-scoped accounts, product and stock adjustment workflows, dashboard analytics, demand import/forecasting, supplier records, and basic purchase-order receiving. The current supplier/procurement schema is at Alembic revision `386009dbe42a`.
 
-## Findings and fixes
+The named Git tags mark procurement UI and API delivery milestones. They do not mean the similarly numbered enterprise roadmap phases are complete. Several later capabilities remain partial or unimplemented, including multi-warehouse inventory, governed source integrations, advanced forecast evaluation, formal PO approval, comprehensive reports, background jobs, and a business assistant.
 
-- **Dashboard data and arithmetic:** The supplied example (`10` units at `$150,050`) multiplies to `$1,500,500`; the arithmetic is internally consistent, while the entered unit price may be wrong. PostgreSQL could not be reached from this execution environment, so the actual Wireless Mouse row and its source price could not be inspected. No product rows were changed. Dashboard totals now come from database aggregates over active products; valuation uses `NUMERIC(12,2)` unit price × integer quantity, and the weighted average is total value ÷ total units.
-- **Safe price correction:** Confirm the SKU and intended price against an invoice/catalog, then update only the unit price through the authenticated admin API: `PATCH /products/{id}` with `{"unit_price":"<verified price>"}`. Do not infer a correction from the suspicious display alone. Quantity remains unchanged. A read-only SQL query to inspect the row is included below.
-- **Misleading/stale dashboard values:** Replaced client-only sample totals with an authenticated summary endpoint. Active product count, units, value, average value, health counts, top products, replenishment list, and recent stock movements use PostgreSQL records; archived products are excluded. The frontend retrieves every page of the active catalog before filtering, sorting, export, and UI pagination.
-- **Price/unit handling:** The product form sends monetary inputs as decimal strings, schemas validate decimal precision and integer stock fields, and the ORM stores prices as `NUMERIC(12,2)`. Selling `unit_price` is distinct from optional `cost_price`; supplier name is also optional. Migration `0002_product_cost_supplier` adds nullable columns and preserves existing rows.
-- **Stock safety and traceability:** Product creation records opening stock as an adjustment. Receipts and reductions lock the product row, reject negative resulting quantities, update quantity and movement in the same transaction, and attribute movements to the current user. The adjustment history is paginated and the UI shows actor, reason, delta, time, and resulting balance. Unique SKU/email indexes and database quantity checks remain in place.
-- **Authentication:** Passwords use the recommended Argon2 hash. Initial admin creation is PostgreSQL-advisory-lock serialized and closes after the first account. ADMIN-only writes are enforced by backend dependencies. Browser JWTs now use an HttpOnly, SameSite Strict cookie; tokens are not placed in JavaScript storage or returned in the login body. Bearer authentication remains available to API clients. Placeholder/short JWT secrets and non-HMAC algorithms are rejected. The ignored local `.env` received a newly generated JWT secret because the prior effective fallback was a known placeholder; its value was not displayed or committed. This invalidates any tokens signed with that placeholder.
-- **Redis and readiness:** `/health/ready` checks PostgreSQL and calls Redis `PING` through the configured `REDIS_URL`, closing its client afterward. Redis client import is lazy so API import and unit tests do not require a live Redis socket.
-- **Frontend quality:** Added responsive filters, sorting, UI pagination, product create/edit/archive, stock adjustment, per-product movement history, CSV export, accessible labels/dialog semantics/Escape closing, loading skeletons, empty states, and success/error feedback. Added standard browser security headers. Removed AI wording from the interface because no AI model is implemented.
-- **Migration source:** The initial schema is retained. The second migration is additive; the live database was not available here, so no migration was applied to user data.
+## Implemented capabilities
 
-## Wireless Mouse inspection query
+### Authentication, authorization, and company tenancy
 
-When PostgreSQL is available, this read-only query reports the stored values without changing them:
+- Initial administrator setup, login, logout, current-user lookup, and company selection are implemented. Browser sessions use HttpOnly cookies; API clients may use bearer tokens.
+- Password hashing and basic `ADMIN`/`STAFF` role checks are in place.
+- Companies and memberships are persisted. Business API operations use the active company context, and company/member management endpoints exist.
+- The database migration backfills legacy rows into a company. The live schema check found model tables and columns aligned at current head.
+- Frontend login is implemented. Company and membership management are API-only; no corresponding admin UI workflow was found.
 
-```sql
-SELECT id, sku, name, quantity_on_hand, unit_price, reorder_level, is_active
-FROM products
-WHERE lower(name) LIKE '%wireless mouse%'
-ORDER BY id;
-```
+### Products, inventory, and stock movement
 
-Compare `unit_price` to the source of truth before changing it. The application does not assume the intended value is `$150.05` or any other amount.
+- Product listing, detail, creation, updates, soft deactivation, filtering, and bounded API pagination are implemented.
+- Product writes require ADMIN. Authenticated users can record stock adjustments; negative resulting stock and zero deltas are rejected.
+- Adjustment history records delta, reason, actor, resulting quantity, and time. Product quantity and adjustment writes are performed together.
+- Inventory is one company-scoped quantity per product. There are no warehouses, locations, transfers, reservations, lots, expiry tracking, or barcode workflows.
 
-## Verification
+### Dashboard and analytics
 
-- Backend: `py -m pytest` passed (19 tests); `py -m compileall -q app migrations tests` passed. The suite covers settings/secret validation, JWT cookie setup/login/logout, role checks, product CRUD and SKU conflicts, stock adjustment validation and attribution, summary arithmetic, archived-product exclusion, Redis URL plumbing, health/readiness, and route registration. Tests use isolated SQLite; they do not prove PostgreSQL locking or migration behavior.
-- Frontend: `npm.cmd run typecheck`, `npm.cmd run lint`, and `npm.cmd run build` all passed. The build generated the dashboard and not-found routes.
-- Alembic: `py -m alembic upgrade head --sql` generated SQL through `0003_stock_movement_indexes`. This validates migration ordering and SQL generation only; it does not apply migrations to PostgreSQL.
-- Live PostgreSQL migration, actual Wireless Mouse lookup, and Redis `PING` could not be verified from this execution environment. Docker Desktop's named pipe was unavailable and mapped localhost ports refused connections. The user reported successful service checks from their own terminal; those service results do not prove this tool runtime could connect.
+- The dashboard aggregates active products, units, low/out-of-stock counts, top products, replenishment items, recent movements, and 30-day movement totals.
+- The trend chart reconstructs earlier quantities from recorded adjustments. Inventory value is current quantity multiplied by selling price; it is not accounting valuation or historical cost valuation.
+- Catalog search, filters, sorting, UI pagination, and CSV export are implemented.
 
-## AI scope and remaining limitations
+### Demand and forecasting
 
-There is no trained model, demand forecast, stockout probability, or anomaly model in this version. Health and replenishment are explicit deterministic threshold calculations, not AI predictions. The code keeps the dashboard summary and product routes as separate API boundaries so future forecasting, anomaly, or overstock providers can be added behind separate services once trustworthy historical data and validation criteria exist. No paid API is used.
+- Authenticated batch demand import validates completed dates, nonnegative units, active SKU matching, and duplicate product/date records. Stock adjustments are not treated as demand.
+- Per-product Ridge trend/weekday forecasts support 7-, 15-, and 30-day horizons. They require at least 28 consecutive recent demand days and report an unavailable state otherwise.
+- A chronological seven-day holdout and MAE/WAPE metrics are returned. Forecasts are calculated on request; there is no persisted forecast-run/model registry, rolling-origin backtest, prediction interval calibration, or live POS/ERP adapter.
 
-Supplier is currently a name field, not a supplier entity/contact workflow. The catalog uses typed category strings rather than a separate category table. Login rate limiting and a full production account recovery workflow are not implemented. Production deployments must set `SECURE_COOKIES=true`, use HTTPS, and manage environment secrets outside source control.
+### Suppliers and purchasing
+
+- Supplier create/list/update/deactivate endpoints and frontend forms are implemented. Supplier names are unique per company; email is optional and is not unique in the current schema.
+- Purchase-order create/list/detail, manual status updates, partial receipts, and stock adjustment recording on receipt are implemented.
+- These are basic workflows, not a full approval system: there is no submit/approve/reject/issue lifecycle, approval audit record, or receipt idempotency key. Receipt concurrency and role-negative cases need more PostgreSQL integration coverage.
+
+## Incomplete or missing capabilities
+
+- **Multi-warehouse/traceability:** per-warehouse balances, typed immutable transactions, transfers, cycle counts, barcode aliases, batches, and expiry.
+- **Tenancy hardening:** broader cross-company tests for suppliers, purchase orders, demand, dashboard, exports, and membership administration; company management UI.
+- **Demand governance:** real source adapters, import batches, external idempotency keys, completeness/reconciliation, and audited corrections or voids.
+- **Forecast lifecycle and risk:** naive/seasonal benchmarks, rolling backtests, persisted runs, freshness lifecycle, calibrated uncertainty, anomaly detection, and reorder inputs such as lead time, open POs, reservations, MOQ, and pack size.
+- **Reports:** no dedicated reports workspace, cost-basis valuation, aging report, supplier-performance report, or scheduled export. “Reports” currently downloads the filtered product catalog CSV.
+- **CSV safety:** exported cells are quoted and formula-like text values are prefixed with an apostrophe. Regression tests cover formula-triggering prefixes and ordinary quoting; independent spreadsheet-application interoperability has not been tested.
+- **Operations:** Redis is used for readiness checks; there is no job worker, queue, outbox, notification system, or scheduled workload.
+- **Assistant:** no governed natural-language assistant or data tools.
+- **Production auth controls:** login throttling, password recovery, and a broader account lifecycle workflow are not implemented.
+
+## Roadmap phase status
+
+The phase names below refer to `ADVANCED_ROADMAP.md`, not the tag numbering.
+
+| Roadmap phase | Status | Summary |
+|---|---|---|
+| 0 — Baseline and change safety | Partial | Unit/API tests and local build checks exist. PostgreSQL integration, current-head migration rehearsal in normal CI, and browser E2E coverage are limited. |
+| 1 — Company tenancy | Partial | Company/membership models, migration, active-company context, and scoped APIs exist; broader tenant tests and admin UI remain. |
+| 2 — Warehouse ledger and traceability | Not implemented | Current stock is a single product quantity with adjustment history. |
+| 3 — Suppliers and approved purchasing | Partial | Supplier and basic PO/receiving workflows exist; approval/audit/idempotency requirements remain. |
+| 4 — Governed demand | Partial | Manual import exists; source integration and correction/reconciliation lifecycle do not. |
+| 5 — Forecasting v2 | Partial | A test-covered baseline exists; lifecycle and robust benchmark requirements remain. |
+| 6 — Risk/reorder optimization | Partial | Basic deterministic/forecast-based suggestions exist; advanced constraints and anomaly detection do not. |
+| 7 — Business intelligence | Not implemented | Catalog CSV export is not a reporting suite or financial reporting. |
+| 8 — Jobs and notifications | Not implemented | Redis readiness only; no worker or notification workflows. |
+| 9 — Governed assistant | Not implemented | No assistant implementation found. |
+
+## Phase tags and untagged modules
+
+GitHub has two phase-named tags on `main`:
+
+- `phase-05-06-procurement-ui` marks the procurement/supplier UI milestone.
+- `phase-07-supplier-procurement-api` marks the supplier/procurement API and test milestone.
+
+Authentication/RBAC, company-tenancy foundations, dashboard, product/inventory operations, and demand/forecasting were already in the initial project commit and do not have individual phase tags. The phase labels should be treated as repository milestones, not as evidence that roadmap phases 5, 6, or 7 are complete.
+
+## Verification state and known test gaps
+
+- Backend suite: **37 passed, 1 skipped**. The skipped test is the opt-in PostgreSQL migration rehearsal, which requires a fresh dedicated loopback database.
+- Migration checks verify Alembic head `386009dbe42a`; SQLite rehearses through `0004_demand_observations`, while the opt-in PostgreSQL test upgrades to head and checks legacy-row preservation plus supplier/purchase-order tables.
+- Frontend regression tests: **7 passed, 0 failed**. Typecheck, ESLint, and production build passed.
+- Frontend regression checks are source-level contracts, not rendered-browser interaction tests. Navigation and catalog pagination assertions follow the current UI handler and state logic; a signed-in browser test suite is still absent.
+- Add negative STAFF authorization and tenant-isolation cases for the supplier and purchasing endpoints, plus concurrent/idempotent receipt tests against PostgreSQL.
+- CSV sanitizer tests cover `=`, `+`, `-`, `@`, leading control/space prefixes, ordinary quoting, and numeric values.
+
+## Remaining limitations
+
+This audit confirms implementation and schema shape, not the quality or completeness of production data. Forecast availability depends on recent consecutive demand data. Dashboard valuation is not an accounting figure. SQLite tests do not establish PostgreSQL locking/concurrency behavior. Production deployment still requires HTTPS, secure cookies, managed secrets, and operational monitoring.

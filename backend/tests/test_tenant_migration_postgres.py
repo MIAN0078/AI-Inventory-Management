@@ -1,4 +1,4 @@
-"""Opt-in PostgreSQL migration rehearsal for a disposable local database only."""
+"""Opt-in current-head PostgreSQL migration rehearsal on a disposable local database."""
 
 import os
 import subprocess
@@ -10,7 +10,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 
 
-def test_company_migration_preserves_representative_legacy_rows():
+def test_current_migration_head_preserves_representative_legacy_rows():
     database_url = os.getenv("STOCKWISE_TENANT_TEST_DATABASE_URL")
     if not database_url:
         pytest.skip("Set STOCKWISE_TENANT_TEST_DATABASE_URL to a fresh disposable PostgreSQL database")
@@ -76,10 +76,17 @@ def test_company_migration_preserves_representative_legacy_rows():
 
         with engine.connect() as connection:
             revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-            assert revision == "0005_company_tenancy"
+            assert revision == "386009dbe42a"
             legacy_company_id = connection.execute(
                 text("SELECT id FROM companies WHERE name = 'Stockwise Legacy'")
             ).scalar_one()
+            expected_procurement_tables = {
+                "suppliers",
+                "purchase_orders",
+                "purchase_order_items",
+                "purchase_receipts",
+            }
+            assert expected_procurement_tables.issubset(set(inspect(engine).get_table_names()))
             assert connection.execute(text("SELECT count(*) FROM users")).scalar_one() == 1
             assert connection.execute(text("SELECT count(*) FROM products")).scalar_one() == 1
             assert connection.execute(text("SELECT count(*) FROM stock_adjustments")).scalar_one() == 1
