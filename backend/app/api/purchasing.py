@@ -16,6 +16,7 @@ from app.models import (
     PurchaseReceipt,
     StockAdjustment,
     Supplier,
+    User,
     UserRole,
 )
 from app.schemas import (
@@ -71,7 +72,8 @@ def get_purchase_order(
 )
 def create_purchase_order(
     payload: PurchaseOrderCreate,
-    context: CompanyContext = Depends(require_roles(UserRole.ADMIN)),
+    context: CompanyContext = Depends(get_company_context),
+    _: User = Depends(require_roles(UserRole.ADMIN)),
     db: Session = Depends(get_db),
 ):
     company_id = context.company.id
@@ -144,7 +146,8 @@ def create_purchase_order(
 def update_purchase_order_status(
     order_id: int,
     payload: PurchaseOrderStatusUpdate,
-    context: CompanyContext = Depends(require_roles(UserRole.ADMIN)),
+    context: CompanyContext = Depends(get_company_context),
+    _: User = Depends(require_roles(UserRole.ADMIN)),
     db: Session = Depends(get_db),
 ):
     order = get_order(db, order_id, context.company.id)
@@ -185,7 +188,8 @@ def receive_purchase_order_item(
     order_id: int,
     item_id: int,
     payload: PurchaseReceiptCreate,
-    context: CompanyContext = Depends(require_roles(UserRole.ADMIN)),
+    context: CompanyContext = Depends(get_company_context),
+    _: User = Depends(require_roles(UserRole.ADMIN)),
     db: Session = Depends(get_db),
 ):
     company_id = context.company.id

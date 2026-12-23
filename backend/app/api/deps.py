@@ -33,11 +33,10 @@ def get_current_user(
         headers={"WWW-Authenticate": "Bearer"},
     )
 
-    token = (
-        credentials.credentials
-        if credentials is not None
-        else request.cookies.get(settings.access_token_cookie_name)
-    )
+    token = request.cookies.get(settings.access_token_cookie_name)
+
+    if not token and credentials is not None:
+        token = credentials.credentials
 
     if token is None:
         raise unauthorized

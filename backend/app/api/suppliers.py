@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import CompanyContext, get_company_context, require_roles
 from app.db.session import get_db
-from app.models import Supplier, UserRole
+from app.models import Supplier, User, UserRole
 
 router = APIRouter(prefix="/suppliers", tags=["Suppliers"])
 
@@ -62,7 +62,8 @@ def list_suppliers(
 @router.post("", response_model=SupplierOut, status_code=status.HTTP_201_CREATED)
 def create_supplier(
     payload: SupplierCreate,
-    context: CompanyContext = Depends(require_roles(UserRole.ADMIN)),
+    context: CompanyContext = Depends(get_company_context),
+    _: User = Depends(require_roles(UserRole.ADMIN)),
     db: Session = Depends(get_db),
 ):
     supplier = Supplier(
@@ -88,7 +89,8 @@ def create_supplier(
 def update_supplier(
     supplier_id: int,
     payload: SupplierUpdate,
-    context: CompanyContext = Depends(require_roles(UserRole.ADMIN)),
+    context: CompanyContext = Depends(get_company_context),
+    _: User = Depends(require_roles(UserRole.ADMIN)),
     db: Session = Depends(get_db),
 ):
     supplier = db.scalar(
@@ -120,7 +122,8 @@ def update_supplier(
 @router.delete("/{supplier_id}", response_model=SupplierOut)
 def deactivate_supplier(
     supplier_id: int,
-    context: CompanyContext = Depends(require_roles(UserRole.ADMIN)),
+    context: CompanyContext = Depends(get_company_context),
+    _: User = Depends(require_roles(UserRole.ADMIN)),
     db: Session = Depends(get_db),
 ):
     supplier = db.scalar(
